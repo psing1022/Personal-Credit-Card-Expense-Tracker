@@ -1,0 +1,12 @@
+# OpenCode 本地資料
+.local/
+
+# 個人資料備份（含消費紀錄，請勿上傳）
+*.backup.json
+kafei-backup-*.json
+backups/
+
+# 系統／工具檔案
+.DS_Store
+Thumbs.db
+node_modules/
