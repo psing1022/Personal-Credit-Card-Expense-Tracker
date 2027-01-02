@@ -32,6 +32,7 @@ const isNonNeg = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isInt = (v) => Number.isInteger(v);
 const isYM = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const RATE_SOURCES = ['auto', 'manual', 'manual-hkd', 'fixed'];
+const TX_TYPES = ['purchase', 'refund'];
 
 const fail = (error) => ({ ok: false, error });
 
@@ -92,7 +93,8 @@ export function parseBackup(input) {
       !isNonNeg(t.hkd) ||
       !isPositive(t.rate) ||
       !isValidISO(t.rateDate) ||
-      !RATE_SOURCES.includes(t.rateSource)
+      !RATE_SOURCES.includes(t.rateSource) ||
+      (t.type !== undefined && !TX_TYPES.includes(t.type))
     ) {
       return fail('消費紀錄格式不正確');
     }
@@ -107,6 +109,7 @@ export function parseBackup(input) {
       rate: t.rate,
       rateDate: t.rateDate,
       rateSource: t.rateSource,
+      type: t.type === 'refund' ? 'refund' : 'purchase',
       createdAt: typeof t.createdAt === 'string' ? t.createdAt : '',
       updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : '',
     });

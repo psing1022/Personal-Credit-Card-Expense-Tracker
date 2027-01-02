@@ -221,6 +221,37 @@ test('buildStatementItems: mixes transactions and fixed occurrences inside the p
   assert.equal(res.pendingCount, 0);
 });
 
+test('txEffect and buildStatementItems: refunds reduce the statement total', () => {
+  assert.equal(B.txEffect(hkdTx('a', 'c2', '2026-12-24', 100)), 100);
+  assert.equal(B.txEffect({ ...hkdTx('b', 'c2', '2026-12-24', 100), type: 'refund' }), -100);
+
+  const refund = { ...hkdTx('r1', 'c2', '2026-12-25', 30), type: 'refund' };
+  const res = B.buildStatementItems({
+    stmt,
+    transactions: [hkdTx('t1', 'c2', '2026-12-24', 100), refund, hkdTx('t2', 'c2', '2027-01-23', 20)],
+  });
+  assert.deepEqual(
+    res.items.map((i) => `${i.kind}:${i.date}:${i.effect}`),
+    ['tx:2026-12-24:100', 'tx:2026-12-25:-30', 'tx:2027-01-23:20'],
+  );
+  assert.equal(res.items[1].tx.type, 'refund');
+  assert.equal(res.total, 90);
+  assert.equal(res.pendingCount, 0);
+});
+
+test('buildStatementItems: refund-only statement can be negative and pending count is unchanged', () => {
+  const refund = { ...hkdTx('r1', 'c2', '2026-12-25', 80), type: 'refund' };
+  const res = B.buildStatementItems({
+    stmt,
+    transactions: [refund],
+    templates: [templates[2]],
+    overrides: {},
+    rateLookup: () => null,
+  });
+  assert.equal(res.total, -80);
+  assert.equal(res.pendingCount, 1);
+});
+
 test('buildStatementItems: missing exchange rate is reported as pending, not zero', () => {
   const res = B.buildStatementItems({
     stmt,

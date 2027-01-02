@@ -88,6 +88,11 @@ export function occurrencesBetween(tpl, fromISO, toISO) {
   return out;
 }
 
+// 一筆交易對帳單總額的影響：退款／折抵為負值。
+export function txEffect(tx) {
+  return tx.type === 'refund' ? -tx.hkd : tx.hkd;
+}
+
 // 把一期的消費與固定扣費組合成明細。
 // rateLookup(currency, date) 同步查快取匯率，回傳 { rate, rateDate } 或 null（表示待補）。
 export function buildStatementItems({ stmt, transactions = [], templates = [], overrides = {}, rateLookup = () => null }) {
@@ -96,7 +101,7 @@ export function buildStatementItems({ stmt, transactions = [], templates = [], o
   for (const tx of transactions) {
     if (tx.cardId !== stmt.cardId) continue;
     if (tx.date < stmt.periodStart || tx.date > stmt.periodEnd) continue;
-    items.push({ kind: 'tx', date: tx.date, order: tx.createdAt || '', tx });
+    items.push({ kind: 'tx', date: tx.date, order: tx.createdAt || '', tx, effect: txEffect(tx) });
   }
 
   for (const tpl of templates) {
@@ -134,6 +139,7 @@ export function buildStatementItems({ stmt, transactions = [], templates = [], o
         currency: tpl.currency,
         amount,
         hkd,
+        effect: hkd,
         rate,
         rateDate,
         overridden,
@@ -150,7 +156,7 @@ export function buildStatementItems({ stmt, transactions = [], templates = [], o
   let total = 0;
   let pendingCount = 0;
   for (const it of items) {
-    const h = it.kind === 'tx' ? it.tx.hkd : it.hkd;
+    const h = it.effect;
     if (typeof h === 'number' && Number.isFinite(h)) total += h;
     else pendingCount++;
   }

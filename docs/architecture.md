@@ -1,8 +1,8 @@
 # 卡費追蹤 — 架構文件
 
-> 適用版本：`APP_VERSION = '1.0.0'`（`js/app.js:7`）、storage key `card-tracker-v1`（`js/store.js:5`）。
+> 適用版本：`APP_VERSION = '1.1.0'`（`js/app.js:7`）、storage key `card-tracker-v1`（`js/store.js:5`）。
 > 本文只描述程式碼實際內容；程式碼看不出來的地方標為「不確定」。
-> 文件撰寫時的測試現況：`npm test` 43 個測試全數通過。
+> 文件撰寫時的測試現況：`npm test` 47 個測試全數通過。
 
 純前端 PWA：沒有後端、沒有 build 步驟，所有資料存在瀏覽器 `localStorage`。程式分成三層：
 
@@ -20,17 +20,17 @@
 | `styles.css` | 手機優先的版面與元件樣式；`:root` 定義顏色、圓角、最大寬度等設計變數（`styles.css:1-15`），其餘為各元件樣式（本次未逐行分析）。 |
 | `manifest.webmanifest` | PWA manifest：App 名稱、standalone 顯示、直向、主題色與 192／512 圖示（`manifest.webmanifest:1-17`）。 |
 | `sw.js` | Service worker：安裝時 precache App 外殼（`sw.js:5-28`），activate 時清舊快取（`sw.js:30-37`），fetch 採 stale-while-revalidate、只處理同源 GET（`sw.js:39-61`）。 |
-| `js/app.js` | 全部 UI 與互動：四個分頁（帳單／消費／固定／設定）、帳單明細頁、所有對話框、匯率抓取觸發、匯出匯入、service worker 註冊（共 1387 行）。 |
+| `js/app.js` | 全部 UI 與互動：四個分頁（帳單／消費／固定／設定）、帳單明細頁、所有對話框、匯率抓取觸發、匯出匯入、service worker 註冊（共 1457 行）；含消費／退款類型切換與帳單明細頁的退款／折抵入口。 |
 | `js/dates.js` | 純日期工具：以 `YYYY-MM-DD` 字串與 UTC 毫秒做閏年、月底夾日、加減日、加月、星期與格式化，不依賴系統時區（`js/dates.js:1-114`）。 |
-| `js/billing.js` | 信用卡帳單規則：截單日、帳期、到期日、消費歸屬哪一期、固定扣費展開、單期明細合併與總額、到期／截單文案（`js/billing.js:1-178`）。 |
+| `js/billing.js` | 信用卡帳單規則：截單日、帳期、到期日、消費歸屬哪一期、固定扣費展開、單期明細合併與總額（含退款負項）、到期／截單文案（`js/billing.js:1-177`）。 |
 | `js/money.js` | 幣別清單（17 種，基準 HKD）、金額四捨五入、換算、數字／金額／匯率格式化（`js/money.js:1-60`）。 |
 | `js/rates.js` | 匯率抓取與解析：組出 currency-api 主／備援網址、解析回應、`lookupRate` 快取與往前找 7 天、未來日用 latest、`RateError`（`js/rates.js:1-96`）。 |
-| `js/store.js` | 資料層：預設 state、備份／還原格式驗證 `parseBackup`、`localStorage` 讀寫、刪卡連帶清除（`js/store.js:1-227`）。 |
+| `js/store.js` | 資料層：預設 state、備份／還原格式驗證 `parseBackup`（含交易類型 `type` 正規化）、`localStorage` 讀寫、刪卡連帶清除（`js/store.js:1-227`）。 |
 | `tests/dates.test.js` | `dates.js` 的單元測試（9 個）。 |
 | `tests/money.test.js` | `money.js` 的單元測試（3 個）。 |
-| `tests/billing.test.js` | `billing.js` 的單元測試（16 個）。 |
+| `tests/billing.test.js` | `billing.js` 的單元測試（18 個）。 |
 | `tests/rates.test.js` | `rates.js` 的單元測試（9 個）。 |
-| `tests/store.test.js` | `store.js` 的單元測試（6 個）。 |
+| `tests/store.test.js` | `store.js` 的單元測試（8 個）。 |
 | `tools/make_icons.py` | 只用 Python 標準庫重新產生三個 PNG 圖示的腳本（`tools/make_icons.py:1-95`）。 |
 | `README.md` | 給使用者的說明：功能、使用流程、隱私、匯率來源、本機預覽、專案結構、改版注意事項。 |
 | `.gitignore` | 忽略本地資料夾、備份 JSON（`kafei-backup-*.json` 等）、系統檔與 `node_modules`（`.gitignore:1-12`）。 |
@@ -86,7 +86,13 @@ sw.js / manifest.webmanifest 的資產清單（見 sw.js:5-19）
 11. **持久化**：`persist()`（`js/app.js:36-42`）→ `saveState(state)`（`js/store.js:225-227`）→ `localStorage.setItem('card-tracker-v1', JSON.stringify(state))`（key 見 `js/store.js:5`）。若 `setItem` 失敗（例如空間不足），`persist` 跳出 `alert` 提示先匯出備份（`js/app.js:37-41`）。
 12. **重畫畫面**：`dlg.close(); render()`（`js/app.js:988-989`）。`render` 依 `ui.route` 與 `ui.tab` 呼叫對應的 render（`js/app.js:1296-1307`）。
 13. **回到帳單顯示**：`renderBills` 對每張卡用 `billing.statementForDate(card, today)` 找目前進行中的帳單（`js/app.js:209-211`），再用 `computeStatement`（`js/app.js:136-146`）呼叫 `billing.statementFromCutoff` 算期間、`billing.buildStatementItems` 篩出期間內交易與固定扣費並加總（`js/billing.js:96-100,150-158`）。若外幣固定扣費缺匯率，`runRateJobs` 非同步補抓後再 persist + render（`js/app.js:97-132,268,339`）。
-14. **之後查看**：消費分頁由 `renderTx` 依交易日期月份分組、依日期與 `createdAt` 倒序（`js/app.js:344-384`）；點任一列走 `edit-tx` 委派（`js/app.js:1342-1346`）重開同一個對話框。
+14. **之後查看**：消費分頁由 `renderTx` 依交易日期月份分組、依日期與 `createdAt` 倒序（`js/app.js:349-389`）；點任一列走 `edit-tx` 委派重開同一個對話框。
+
+### 退款／折抵流程
+
+- 帳單明細頁的「＋ 退款／折抵」按鈕帶 `data-action="add-refund"` 與卡片、截單日；事件委派呼叫 `openTxDialog({ preset })`，預設 `type: 'refund'`，日期夾在該期 `periodStart`～`min(today, periodEnd)`，卡片與類型鎖定（`js/app.js` 的 `case 'add-refund'`）。
+- 一般新增／編輯消費對話框也可切換類型「消費」／「退款／折抵」；金額一律輸入正數，儲存時交易增加 `type: 'purchase' | 'refund'`。
+- 退款沿用交易相同的日期、幣別、匯率與 `hkd` 儲存方式；`buildStatementItems` 以 `txEffect(tx)` 計算 `effect`，退款為 `-tx.hkd`，總額加總 `effect`。退款列顯示負金額、綠色「退款」標籤，可點擊編輯或刪除。
 
 ---
 
@@ -124,15 +130,18 @@ sw.js / manifest.webmanifest 的資產清單（見 sw.js:5-19）
 | `id` | string | 唯一識別（`makeId()` 或編輯時沿用）。 |
 | `cardId` | string | 所屬卡片 id。 |
 | `date` | `YYYY-MM-DD` | 消費日，不可晚於今天（`js/app.js:931`），只用本地日期字串。 |
-| `currency` | string | 幣別代碼，必須在 `money.CURRENCIES` 內（`js/money.js:5-22`、`js/store.js:90`）。 |
-| `amount` | number > 0 | 原幣金額，最多兩位小數（`js/app.js:44-49`）。 |
-| `note` | string | 備註，可空（輸入上限 60 字，`js/app.js:699`；儲寫入時再 slice 80，`js/app.js:971`）。 |
-| `hkd` | number >= 0 | 換算後的港幣金額，建立當下即固定寫入。 |
+| `currency` | string | 幣別代碼，必須在 `money.CURRENCIES` 內（`js/money.js:5-22`、`js/store.js`）。 |
+| `amount` | number > 0 | 原幣金額絕對值，最多兩位小數（`js/app.js:44-49`）；退款同樣輸入正數。 |
+| `note` | string | 備註，可空（輸入上限 60 字；儲寫入時再 slice 80）。 |
+| `hkd` | number >= 0 | 換算後的港幣金額絕對值，建立當下即固定寫入。 |
 | `rate` | number > 0 | 1 單位原幣兌 HKD 的匯率；HKD 為 1。 |
 | `rateDate` | `YYYY-MM-DD` | 匯率日期：HKD／手動為消費日；auto 為實際抓到匯率的日期（可能早於消費日，`js/rates.js:81-94`）。 |
-| `rateSource` | `'auto' \| 'manual' \| 'manual-hkd' \| 'fixed'` | 匯率來源（`js/store.js:34`）：`auto` 自動抓取、`manual` 自訂匯率、`manual-hkd` 直接輸入實際港元扣款、`fixed` 用於 HKD（匯率固定 1，`js/app.js:937-941`）。 |
-| `createdAt` | ISO 時間字串 | 建立時間（UTC ISO，`js/app.js:964`），同日期排序用（`js/billing.js:99,147`）。 |
-| `updatedAt` | ISO 時間字串 | 最後更新時間，每次儲存都重寫（`js/app.js:977`）。 |
+| `rateSource` | `'auto' \| 'manual' \| 'manual-hkd' \| 'fixed'` | 匯率來源（`js/store.js`）：`auto` 自動抓取、`manual` 自訂匯率、`manual-hkd` 直接輸入實際港元扣款、`fixed` 用於 HKD（匯率固定 1）。 |
+| `type` | `'purchase' \| 'refund'` | `purchase` 為一般消費（正項）；`refund` 為退款／折抵，於帳單合計時取負值。舊備份沒有此欄位時 `parseBackup` 正規化為 `purchase`。 |
+| `createdAt` | ISO 時間字串 | 建立時間（UTC ISO），同日期排序用（`js/billing.js`）。 |
+| `updatedAt` | ISO 時間字串 | 最後更新時間，每次儲存都重寫。 |
+
+> 相容性注意：`type` 是新增欄位，`STATE_VERSION` 仍為 1。舊備份可正常匯入並將缺少的 `type` 視為 `purchase`；但舊版 App 匯入含 `refund` 的新備份時會忽略 `type`，把退款當成一般消費，因此更新後應同步更新所有裝置的 App 快取。
 
 ### 固定扣費範本 fixed（建立：`js/app.js:1179-1191`；驗證：`js/store.js:115-154`）
 
@@ -232,12 +241,12 @@ sw.js / manifest.webmanifest 的資產清單（見 sw.js:5-19）
   - 把查詢區間換成月份，與範本的 `startMonth`／`endMonth` 取交集 `[lo, hi]`（`js/billing.js:61-65`）。
   - `yearly`：從 `lo` 年到 `hi` 年逐年組出 `tpl.month` 月 `tpl.day` 號（夾月底），只保留落在 `[lo, hi]` 月份與 `[fromISO, toISO]` 日期內的（`js/billing.js:68-77`）。
   - `monthly`：從 `lo` 逐月加一（上限 1200 次迴圈）組出該月 `tpl.day` 號（夾月底），同樣篩日期區間（`js/billing.js:78-87`）。
-- `buildStatementItems`（`js/billing.js:93-159`）：
-  1. 交易：`tx.cardId === stmt.cardId` 且 `stmt.periodStart <= tx.date <= stmt.periodEnd` 才列入，直接使用交易已存的 `tx.hkd`（`js/billing.js:96-100,153`）。
-  2. 固定扣費：同卡且 `occurrencesBetween(tpl, periodStart, periodEnd)` 的每個日期都列入；以 key `${tpl.id}|${date}` 查 `overrides`，`skipped` 則跳過、有 `amount` 則改用該金額（`js/billing.js:102-109`）。
-  3. 匯率：`currency === 'HKD'` 時 `rate = 1`、`hkd = roundMoney(amount)`；外幣用傳入的同步 `rateLookup(currency, date)`（`app.js` 傳 `cachedRateInfo`，查的是 `state.rates`），查到才 `convert(amount, rate)`，查不到 `hkd = null` 代表待補（`js/billing.js:111-125`、`js/app.js:143`、`73-88`）。
-  4. 排序：先日期、同日固定扣費排在交易前、再依 `order`（交易用 `createdAt`，固定扣費為空字串）（`js/billing.js:99,130,144-148`）。
-  5. 加總：`hkd` 為有限數字的才加總，其餘 `pendingCount++`；總額 `roundMoney`（`js/billing.js:150-158`）。
+- `buildStatementItems`（`js/billing.js:92-165`）：
+  1. 交易：`tx.cardId === stmt.cardId` 且 `stmt.periodStart <= tx.date <= stmt.periodEnd` 才列入；`effect = txEffect(tx)`，一般交易為 `tx.hkd`、`type === 'refund'` 為 `-tx.hkd`（`js/billing.js:92-105`）。
+  2. 固定扣費：同卡且 `occurrencesBetween(tpl, periodStart, periodEnd)` 的每個日期都列入；以 key `${tpl.id}|${date}` 查 `overrides`，`skipped` 則跳過、有 `amount` 則改用該金額（`js/billing.js`）。
+  3. 匯率：`currency === 'HKD'` 時 `rate = 1`、`hkd = roundMoney(amount)`；外幣用傳入的同步 `rateLookup(currency, date)`（`app.js` 傳 `cachedRateInfo`，查的是 `state.rates`），查到才 `convert(amount, rate)`，查不到 `hkd = null` 代表待補；固定扣費項目的 `effect` 等於其 `hkd`（待補時為 `null`）。
+  4. 排序：先日期、同日固定扣費排在交易前、再依 `order`（交易用 `createdAt`，固定扣費為空字串）。
+  5. 加總：各項 `effect` 為有限數字的才加總（退款為負數），其餘 `pendingCount++`；總額 `roundMoney`，因此退款可讓總額變成負數（`js/billing.js:156-164`）。
 - 提醒文案：`dueLabel`／`cutoffLabel` 以 `diffDays(today, target)` 顯示「還有 N 天／今日／已過 N 天」（`js/billing.js:161-173`）；帳單名稱 `statementName` 只顯示「M 月 D 日帳單」（`js/billing.js:175-178`）。
 
 ---
@@ -249,10 +258,10 @@ sw.js / manifest.webmanifest 的資產清單（見 sw.js:5-19）
 | 測試檔 | 數量 | 驗證內容 |
 | --- | --- | --- |
 | `tests/dates.test.js` | 9 | 閏年與月底天數（`5-12`）、`clampDay`（`14-20`）、`toISO`/`parseISO`/`isValidISO` 合法與非法輸入（`22-34`）、`addDays` 跨月／跨年／閏日（`36-43`）、`diffDays` 正負與零（`45-49`）、`addMonths` 跨年（`51-56`）、`monthOf`/`endOfMonthISO`（`58-64`）、`weekdayZh`（`66-71`）、各格式化函式（`73-79`）。 |
-| `tests/money.test.js` | 3 | `roundMoney`/`convert` 的四捨五入邊界（`5-12`）、`formatHKD`/`formatOriginal`/`formatRate`（`14-24`）、`CURRENCIES`/`isSupported`/`currencyName` 與大小寫敏感（`26-38`）。 |
-| `tests/billing.test.js` | 16 | `cutoffInMonth`（`9-14`）；`statementFromCutoff` 期間與到期日（`16-24`）；`statementForDate` 跨月、截單日當天、截單日翌日、跨年（`26-67`）；截單日與繳費日 31 號夾月底（`69-84`）；`statementsFromMonths`（`86-91`）；`occurrencesBetween` 月繳、月底夾日、無結束月、年繳、晚開始、2/29、停用、倒序（`106-150`）；`buildStatementItems` 混合交易與固定扣費、override 略過／改金額、外幣匯率查詢呼叫、排序與總額（`187-222`）；缺匯率計為 pending 而非 0（`224-236`）；預設參數安全（`238-241`）；`dueLabel`/`cutoffLabel`/`statementName`（`243-250`）。 |
-| `tests/rates.test.js` | 9 | `parseCurrencyApi` 合法與非法值（`12-20`）；HKD 不抓網路（`22-33`）；主網址成功與之後讀快取（`35-52`）；主網址失敗改用 pages.dev（`54-66`）；往前找 7 天與快取 key（`68-81`）；無效匯率跳過（`83-93`）；8 天都失敗丟 `RateError` 且不寫快取（`95-108`）；未來日用 latest 且同日重用、隔日重抓（`110-133`）；latest 備援網址（`135-146`）。 |
-| `tests/store.test.js` | 6 | `defaultState` 可被 `parseBackup` 接受（`59-69`）；JSON 與物件輸入 round-trip（`71-78`）；拒絕非 JSON、錯版本、壞卡／壞交易／壞幣別／壞日期／壞固定扣費／壞 override／壞匯率（`80-129`）；`settings` 只保留 `lastExportAt`（`131-137`）；`deleteCardCascade` 刪卡、交易、範本與其 overrides，保留無關 override 與 rates（`139-147`）；`saveState`/`loadState` 以假 storage round-trip、空值與壞 JSON 回預設（`149-161`）。 |
+| `tests/money.test.js` | 3 | `roundMoney`/`convert` 的四捨五入邊界（`5-12`）；`formatHKD`（含負數顯示為 `-HK$...`）/`formatSignedHKD`/`formatOriginal`/`formatRate`；`CURRENCIES`/`isSupported`/`currencyName` 與大小寫敏感。 |
+| `tests/billing.test.js` | 18 | `cutoffInMonth`；`statementFromCutoff` 期間與到期日；`statementForDate` 跨月、截單日當天、截單日翌日、跨年；截單日與繳費日 31 號夾月底；`statementsFromMonths`；`occurrencesBetween` 月繳、月底夾日、無結束月、年繳、晚開始、2/29、停用、倒序；`txEffect`/`buildStatementItems` 混合交易與固定扣費、override 略過／改金額、外幣匯率查詢呼叫、排序與總額、退款負項與淨額、退款為主的負總額、缺匯率計為 pending 而非 0、預設參數安全；`dueLabel`/`cutoffLabel`/`statementName`。 |
+| `tests/rates.test.js` | 9 | `parseCurrencyApi` 合法與非法值；HKD 不抓網路；主網址成功與之後讀快取；主網址失敗改用 pages.dev；往前找 7 天與快取 key；無效匯率跳過；8 天都失敗丟 `RateError` 且不寫快取；未來日用 latest 且同日重用、隔日重抓；latest 備援網址。 |
+| `tests/store.test.js` | 8 | `defaultState` 可被 `parseBackup` 接受；JSON 與物件輸入 round-trip；拒絕非 JSON、錯版本、壞卡／壞交易／壞幣別／壞日期／壞交易類型／壞固定扣費／壞 override／壞匯率；舊交易缺少 `type` 時預設為 `purchase`；保留 `refund` 類型；`settings` 只保留 `lastExportAt`；`deleteCardCascade` 刪卡、交易（含退款）、範本與其 overrides，保留無關 override 與 rates；`saveState`/`loadState` 以假 storage round-trip、空值與壞 JSON 回預設。 |
 
 ---
 

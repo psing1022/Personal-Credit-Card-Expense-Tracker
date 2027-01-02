@@ -4,7 +4,7 @@ import { CURRENCIES, currencyName, isSupported, convert, formatHKD, formatOrigin
 import { loadState, saveState, parseBackup, deleteCardCascade, makeId } from './store.js';
 import { lookupRate } from './rates.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const COLORS = ['#4f46e5', '#d97706', '#0f766e', '#be123c', '#7c3aed', '#0284c7', '#65a30d', '#db2777'];
 const ICON_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 
@@ -289,18 +289,21 @@ function renderStatementPage() {
   const needs = [];
   collectNeeds(items, needs);
 
+  const refundTotal = items.reduce((sum, it) => (it.kind === 'tx' && it.tx.type === 'refund' ? sum + it.tx.hkd : sum), 0);
+
   const rows = items
     .map((it) => {
       if (it.kind === 'tx') {
         const tx = it.tx;
+        const refund = tx.type === 'refund';
         const custom = tx.rateSource === 'manual' || tx.rateSource === 'manual-hkd';
         return `<button type="button" class="row item-row" data-action="edit-tx" data-id="${esc(tx.id)}">
           <span class="date-col">${D.formatShort(tx.date)}</span>
           <span class="row-main">
-            <span class="row-title">${esc(tx.note || '消費')}</span>
+            <span class="row-title">${esc(tx.note || (refund ? '退款' : '消費'))}${refund ? '<span class="tag refund">退款</span>' : ''}</span>
             ${tx.currency !== 'HKD' ? `<span class="row-sub">${esc(formatOriginal(tx.amount, tx.currency))}${custom ? ' · 自訂換算' : ''}</span>` : ''}
           </span>
-          <span class="amt">${formatHKD(tx.hkd)}</span>
+          <span class="amt${refund ? ' refund-amt' : ''}">${formatHKD(it.effect)}</span>
         </button>`;
       }
       return `<button type="button" class="row item-row" data-action="edit-occ" data-fixed-id="${esc(it.fixedId)}" data-date="${it.date}">
@@ -324,6 +327,7 @@ function renderStatementPage() {
         </div>
       </div>
       <div class="summary-total">${formatHKD(total)}</div>
+      ${refundTotal > 0 ? `<div class="muted small">含退款／折抵 ${formatHKD(-refundTotal)}</div>` : ''}
       ${pendingCount ? `<div class="muted small">另有 ${pendingCount} 項匯率待補，未計入總額</div>` : ''}
       <dl class="meta">
         <div><dt>帳單期間</dt><dd>${D.formatSlash(stmt.periodStart)} – ${D.formatSlash(stmt.periodEnd)}</dd></div>
@@ -333,8 +337,9 @@ function renderStatementPage() {
     </section>
     <section class="section">
       <h2 class="section-title">明細（${items.length}）</h2>
-      ${items.length ? `<div class="list">${rows}</div>` : `<p class="muted pad">這期還沒有消費或固定扣費。</p>`}
-      <p class="hint pad">點擊消費可編輯；點擊固定扣費可改本期金額或略過本期。</p>
+      ${items.length ? `<div class="list">${rows}</div>` : `<p class="muted pad">這期還沒有消費、退款或固定扣費。</p>`}
+      <div class="section-actions"><button type="button" class="btn soft" data-action="add-refund" data-card-id="${esc(card.id)}" data-cutoff="${esc(stmt.cutoff)}">＋ 退款／折抵</button></div>
+      <p class="hint pad">點擊消費或退款可編輯；點擊固定扣費可改本期金額或略過本期。</p>
     </section>`;
   runRateJobs(needs);
 }
@@ -368,13 +373,14 @@ function renderTx() {
     const rows = arr
       .map((tx) => {
         const card = cardById(tx.cardId);
+        const refund = tx.type === 'refund';
         const sub = `${D.formatShort(tx.date)}（${D.weekdayZh(tx.date)}）${card ? ` · ${esc(card.name)}` : ''}${
           tx.currency !== 'HKD' ? ` · ${esc(formatOriginal(tx.amount, tx.currency))}` : ''
         }`;
         return `<button type="button" class="row" data-action="edit-tx" data-id="${esc(tx.id)}">
           ${card ? badgeHTML(card, true) : '<span class="badge sm" style="--c:#9ca3af">?</span>'}
-          <span class="row-main"><span class="row-title">${esc(tx.note || '消費')}</span><span class="row-sub">${sub}</span></span>
-          <span class="amt">${formatHKD(tx.hkd)}</span>
+          <span class="row-main"><span class="row-title">${esc(tx.note || (refund ? '退款' : '消費'))}${refund ? '<span class="tag refund">退款</span>' : ''}</span><span class="row-sub">${sub}</span></span>
+          <span class="amt${refund ? ' refund-amt' : ''}">${formatHKD(B.txEffect(tx))}</span>
         </button>`;
       })
       .join('');
@@ -665,14 +671,20 @@ function openCardDialog({ card } = {}) {
 
 // ---------- 對話框：消費 ----------
 
-function openTxDialog({ tx } = {}) {
+function openTxDialog({ tx, preset } = {}) {
   if (state.cards.length === 0) {
-    promptAddCard('記一筆消費前，需要先建立卡片。');
+    promptAddCard('記一筆消費或退款前，需要先建立卡片。');
     return;
   }
   const editing = !!tx;
+  const lockedType = !editing && preset?.lockType === true;
+  const lockedCard = !editing && preset?.lockCard === true;
+  const allowedMin = !editing && preset?.minDate ? preset.minDate : '';
+  const allowedMax = !editing && preset?.maxDate ? preset.maxDate : '';
+  const initialDate = tx ? tx.date : preset?.date || today();
   const f = {
-    cardId: tx?.cardId || state.cards[0].id,
+    type: tx ? (tx.type === 'refund' ? 'refund' : 'purchase') : preset?.type === 'refund' ? 'refund' : 'purchase',
+    cardId: tx?.cardId || preset?.cardId || state.cards[0].id,
     currency: tx?.currency || 'HKD',
     mode: tx ? (tx.rateSource === 'manual' ? 'rate' : tx.rateSource === 'manual-hkd' ? 'hkd' : 'auto') : 'auto',
     autoRate: tx && tx.currency !== 'HKD' && tx.rateSource === 'auto' ? { rate: tx.rate, rateDate: tx.rateDate } : null,
@@ -683,20 +695,29 @@ function openTxDialog({ tx } = {}) {
   const cardChips = state.cards
     .map(
       (c) =>
-        `<button type="button" class="chip ${c.id === f.cardId ? 'on' : ''}" data-card="${esc(c.id)}" style="--c:${esc(c.color || COLORS[0])}">${esc(c.name)}</button>`,
+        `<button type="button" class="chip ${c.id === f.cardId ? 'on' : ''}" data-card="${esc(c.id)}" style="--c:${esc(c.color || COLORS[0])}" ${lockedCard ? 'disabled' : ''}>${esc(c.name)}</button>`,
     )
     .join('');
 
   const dlg = openSheet(`
     <form id="tx-form" class="sheet-inner" novalidate>
-      <h2>${editing ? '編輯消費' : '新增消費'}</h2>
+      <h2 id="tx-title">${editing ? (f.type === 'refund' ? '編輯退款／折抵' : '編輯消費') : f.type === 'refund' ? '新增退款／折抵' : '新增消費'}</h2>
       <div class="field"><span class="label">卡片</span><div class="chips" id="tx-cards">${cardChips}</div></div>
+      ${
+        lockedType
+          ? ''
+          : `<div class="field"><span class="label">類型</span><div class="seg" id="tx-type">
+              <button type="button" data-type="purchase" class="${f.type === 'purchase' ? 'on' : ''}">消費</button>
+              <button type="button" data-type="refund" class="${f.type === 'refund' ? 'on' : ''}">退款／折抵</button>
+            </div></div>`
+      }
       <div class="frow">
-        <div class="field grow"><label for="tx-amount">金額</label><input id="tx-amount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${tx ? esc(tx.amount) : ''}"></div>
+        <div class="field grow"><label for="tx-amount" id="tx-amount-label">${f.type === 'refund' ? '退款金額' : '金額'}</label><input id="tx-amount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${tx ? esc(tx.amount) : ''}"></div>
         <div class="field"><label for="tx-currency">幣別</label><select id="tx-currency">${currencyOptions(f.currency)}</select></div>
       </div>
-      <div class="field"><label for="tx-date">日期</label><input id="tx-date" type="date" max="${today()}" value="${tx ? tx.date : today()}"></div>
-      <div class="field"><label for="tx-note">備註（選填）</label><input id="tx-note" type="text" maxlength="60" autocomplete="off" placeholder="例如：晚餐、買書" value="${tx ? esc(tx.note || '') : ''}"></div>
+      <div class="field"><label for="tx-date">日期</label><input id="tx-date" type="date" max="${allowedMax || today()}" ${allowedMin ? `min="${allowedMin}"` : ''} value="${esc(initialDate)}"></div>
+      ${allowedMin ? '<p class="hint">日期限制在這期帳單期間內。</p>' : ''}
+      <div class="field"><label for="tx-note" id="tx-note-label">${f.type === 'refund' ? '備註（選填，例如退貨、減免）' : '備註（選填）'}</label><input id="tx-note" type="text" maxlength="60" autocomplete="off" placeholder="${f.type === 'refund' ? '例如：退貨、手續費減免' : '例如：晚餐、買書'}" value="${tx ? esc(tx.note || '') : ''}"></div>
       <div id="tx-conv" class="conv" hidden>
         <div id="conv-auto">
           <div id="conv-auto-text" class="conv-line"></div>
@@ -743,9 +764,25 @@ function openTxDialog({ tx } = {}) {
   const errEl = el('#tx-error');
   const segRate = el('#seg-rate');
   const segHkd = el('#seg-hkd');
+  const typeEl = el('#tx-type');
 
   function setSave(ok) {
     saveEl.disabled = !ok;
+  }
+
+  function syncTypeUI() {
+    const refund = f.type === 'refund';
+    el('#tx-title').textContent = editing
+      ? refund
+        ? '編輯退款／折抵'
+        : '編輯消費'
+      : refund
+        ? '新增退款／折抵'
+        : '新增消費';
+    el('#tx-amount-label').textContent = refund ? '退款金額' : '金額';
+    el('#tx-note-label').textContent = refund ? '備註（選填，例如退貨、減免）' : '備註（選填）';
+    noteEl.placeholder = refund ? '例如：退貨、手續費減免' : '例如：晚餐、買書';
+    if (typeEl) $$('button[data-type]', typeEl).forEach((b) => b.classList.toggle('on', b.dataset.type === f.type));
   }
 
   function syncConv() {
@@ -872,10 +909,20 @@ function openTxDialog({ tx } = {}) {
 
   $$('#tx-cards .chip', dlg).forEach((b) => {
     b.onclick = () => {
+      if (lockedCard) return;
       f.cardId = b.dataset.card;
       $$('#tx-cards .chip', dlg).forEach((x) => x.classList.toggle('on', x === b));
     };
   });
+
+  if (typeEl) {
+    typeEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-type]');
+      if (!b || b.dataset.type === f.type) return;
+      f.type = b.dataset.type === 'refund' ? 'refund' : 'purchase';
+      syncTypeUI();
+    });
+  }
 
   amountEl.addEventListener('input', syncConv);
 
@@ -929,6 +976,9 @@ function openTxDialog({ tx } = {}) {
     const date = dateEl.value;
     if (!D.isValidISO(date)) return showErr('請選擇有效的日期');
     if (date > today()) return showErr('日期不能晚於今天');
+    if ((allowedMin && date < allowedMin) || (allowedMax && date > allowedMax)) {
+      return showErr('日期需落在這期帳單期間內');
+    }
 
     let rate;
     let rateDate;
@@ -973,6 +1023,7 @@ function openTxDialog({ tx } = {}) {
       rate,
       rateDate,
       rateSource,
+      type: f.type === 'refund' ? 'refund' : 'purchase',
       createdAt: tx?.createdAt || nowIso,
       updatedAt: nowIso,
     };
@@ -989,6 +1040,7 @@ function openTxDialog({ tx } = {}) {
     render();
   });
 
+  syncTypeUI();
   syncConv();
   if (f.mode === 'auto' && curEl.value !== 'HKD' && f.fetchState !== 'ready') fetchAuto();
 }
@@ -1339,6 +1391,28 @@ document.addEventListener('click', (e) => {
     case 'add-tx':
       openTxDialog();
       break;
+    case 'add-refund': {
+      const card = cardById(node.dataset.cardId);
+      if (!card) break;
+      const stmt = B.statementFromCutoff(card, node.dataset.cutoff);
+      const t = today();
+      let date = t;
+      if (date > stmt.periodEnd) date = stmt.periodEnd;
+      if (date < stmt.periodStart) date = stmt.periodStart;
+      const maxDate = stmt.periodEnd < t ? stmt.periodEnd : t;
+      openTxDialog({
+        preset: {
+          type: 'refund',
+          cardId: card.id,
+          date,
+          minDate: stmt.periodStart,
+          maxDate,
+          lockCard: true,
+          lockType: true,
+        },
+      });
+      break;
+    }
     case 'edit-tx': {
       const tx = state.transactions.find((t) => t.id === node.dataset.id);
       if (tx) openTxDialog({ tx });
