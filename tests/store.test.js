@@ -21,6 +21,7 @@ function sampleState() {
         rate: 0.0484,
         rateDate: '2026-12-26',
         rateSource: 'auto',
+        type: 'purchase',
         createdAt: '2026-12-27T10:00:00.000Z',
         updatedAt: '2026-12-27T10:00:00.000Z',
       },
@@ -35,6 +36,7 @@ function sampleState() {
         rate: 1,
         rateDate: '2026-12-20',
         rateSource: 'fixed',
+        type: 'purchase',
         createdAt: '2026-12-20T10:00:00.000Z',
         updatedAt: '2026-12-20T10:00:00.000Z',
       },
@@ -103,6 +105,10 @@ test('parseBackup rejects bad input', () => {
   badTxDate.transactions[0].date = '2026-02-30';
   assert.equal(S.parseBackup(JSON.stringify(badTxDate)).ok, false);
 
+  const badTxType = sampleState();
+  badTxType.transactions[0].type = 'charge';
+  assert.equal(S.parseBackup(JSON.stringify(badTxType)).ok, false);
+
   const badFixed = sampleState();
   badFixed.fixed[0].startMonth = '2026-13';
   assert.equal(S.parseBackup(JSON.stringify(badFixed)).ok, false);
@@ -128,6 +134,24 @@ test('parseBackup rejects bad input', () => {
   assert.equal(S.parseBackup(JSON.stringify(badRate)).ok, false);
 });
 
+test('parseBackup accepts old transactions without type and defaults to purchase', () => {
+  const st = sampleState();
+  delete st.transactions[0].type;
+  const res = S.parseBackup(JSON.stringify(st));
+  assert.equal(res.ok, true);
+  assert.equal(res.state.transactions[0].type, 'purchase');
+  assert.equal(res.state.transactions[1].type, 'purchase');
+});
+
+test('parseBackup preserves refund transactions', () => {
+  const st = sampleState();
+  st.transactions[0].type = 'refund';
+  const res = S.parseBackup(JSON.stringify(st));
+  assert.equal(res.ok, true);
+  assert.equal(res.state.transactions[0].type, 'refund');
+  assert.deepEqual(res.state, st);
+});
+
 test('parseBackup keeps only known settings fields', () => {
   const st = sampleState();
   st.settings = { lastExportAt: '2026-12-27T10:00:00.000Z', injected: 'x' };
@@ -138,6 +162,7 @@ test('parseBackup keeps only known settings fields', () => {
 
 test('deleteCardCascade removes card, its transactions, its templates and their overrides', () => {
   const st = sampleState();
+  st.transactions[0].type = 'refund';
   S.deleteCardCascade(st, 'c1');
   assert.deepEqual(st.cards.map((c) => c.id), ['c2']);
   assert.deepEqual(st.transactions.map((t) => t.id), ['t2']);

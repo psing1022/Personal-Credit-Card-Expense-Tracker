@@ -1,6 +1,6 @@
 // Service worker：把 App 外殼快取起來，離線也能開啟。
 // 改版時把 CACHE 的版本號加一，使用者下次開啟會自動換新。
-const CACHE = 'kafei-v1';
+const CACHE = 'kafei-v2';
 
 const ASSETS = [
   './',

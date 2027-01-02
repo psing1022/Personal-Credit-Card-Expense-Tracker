@@ -9,6 +9,7 @@
   --accent-ink: #ffffff;
   --danger: #b91c1c;
   --warn: #b45309;
+  --refund: #047857;
   --radius: 16px;
   --maxw: 560px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
@@ -187,6 +188,10 @@ button.row:active {
   color: var(--warn);
 }
 
+.amt.refund-amt {
+  color: var(--refund);
+}
+
 .badge {
   flex-shrink: 0;
   width: 36px;
@@ -244,6 +249,11 @@ button.row:active {
   color: #475569;
   vertical-align: 1px;
   margin-left: 4px;
+}
+
+.tag.refund {
+  background: #d1fae5;
+  color: var(--refund);
 }
 
 .muted {
@@ -556,6 +566,15 @@ select:focus {
   border-color: var(--c, var(--accent));
   background: var(--accent-soft);
   color: #0f5e57;
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chip.on:disabled {
+  opacity: 1;
 }
 
 .conv {

@@ -46,7 +46,14 @@ export function formatNumber(n) {
 }
 
 export function formatHKD(n) {
-  return `HK$${formatNumber(n)}`;
+  const v = roundMoney(Number(n) || 0);
+  return v < 0 ? `-HK$${formatNumber(-v)}` : `HK$${formatNumber(v)}`;
+}
+
+export function formatSignedHKD(n) {
+  const v = roundMoney(Number(n) || 0);
+  if (v > 0) return `+${formatHKD(v)}`;
+  return formatHKD(v);
 }
 
 export function formatOriginal(amount, currency) {

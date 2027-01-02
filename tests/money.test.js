@@ -15,6 +15,10 @@ test('formatting', () => {
   assert.equal(M.formatHKD(1234.5), 'HK$1,234.50');
   assert.equal(M.formatHKD(0), 'HK$0.00');
   assert.equal(M.formatHKD(1234567.891), 'HK$1,234,567.89');
+  assert.equal(M.formatHKD(-100), '-HK$100.00');
+  assert.equal(M.formatSignedHKD(100), '+HK$100.00');
+  assert.equal(M.formatSignedHKD(-100), '-HK$100.00');
+  assert.equal(M.formatSignedHKD(0), 'HK$0.00');
   assert.equal(M.formatOriginal(1234.5, 'HKD'), 'HK$1,234.50');
   assert.equal(M.formatOriginal(12000, 'JPY'), 'JPY 12,000.00');
   assert.equal(M.formatOriginal(0.5, 'TWD'), 'TWD 0.50');
